@@ -81,26 +81,94 @@ document.addEventListener('DOMContentLoaded', () => {
     repeat: -1,
   });
 
-  // ========== TRANSFORMATION VIDEO SCRUB ==========
-  const video = document.getElementById('blueprint-video');
+  // ========== TRANSFORMATION IMAGE SEQUENCE ==========
+  const canvas = document.getElementById('blueprint-canvas');
   const textItems = document.querySelectorAll('.transformation-text-item');
+  const totalFrames = 192;
+  const frameImages = [];
+  let imagesLoaded = 0;
+  let frameReady = false;
+  let canvasWidth = 0;
+  let canvasHeight = 0;
+  let lastFrameIndex = -1;
+  let ctx = null;
 
-  let videoLoaded = false;
-  let videoDuration = 0;
+  // Cache canvas context
+  if (canvas) {
+    ctx = canvas.getContext('2d');
+  }
 
-  if (video) {
-    video.addEventListener('loadedmetadata', () => {
-      videoDuration = video.duration;
-      videoLoaded = true;
-    });
+  // Cache canvas dimensions and update on resize
+  function updateCanvasSize() {
+    if (!canvas) return;
+    const rect = canvas.parentElement.getBoundingClientRect();
+    canvasWidth = rect.width;
+    canvasHeight = rect.height;
+    if (canvas.width !== canvasWidth || canvas.height !== canvasHeight) {
+      canvas.width = canvasWidth;
+      canvas.height = canvasHeight;
+    }
+  }
+  updateCanvasSize();
+  window.addEventListener('resize', updateCanvasSize);
 
-    video.addEventListener('canplay', () => {
-      videoDuration = video.duration;
-      videoLoaded = true;
-    });
+  // Preload all image sequence frames with error handling
+  for (let i = 1; i <= totalFrames; i++) {
+    const padded = String(i).padStart(5, '0');
+    const src = `assets/images/image-sequence/${padded}.webp`;
+    const img = new Image();
+    img.src = src;
+    img.onload = () => {
+      imagesLoaded++;
+      // Show frame 0 as soon as first frame loads
+      if (imagesLoaded === 1) {
+        drawFrame(0);
+      }
+      if (imagesLoaded >= totalFrames) {
+        frameReady = true;
+        drawFrame(0);
+      }
+    };
+    img.onerror = () => {
+      // Skip failed frames, still mark ready when most loaded
+      imagesLoaded++;
+      if (imagesLoaded >= totalFrames) {
+        frameReady = true;
+      }
+    };
+    frameImages.push(img);
+  }
 
-    // Force load
-    video.load();
+  function drawFrame(index) {
+    if (!ctx || !frameImages[index] || !frameImages[index].complete) return;
+    const img = frameImages[index];
+    if (lastFrameIndex === index) return; // Skip duplicate draws
+    lastFrameIndex = index;
+
+    // Recalculate if dimensions are zero (initial load edge case)
+    if (canvasWidth === 0 || canvasHeight === 0) {
+      updateCanvasSize();
+    }
+
+    // Draw frame centered & cover
+    const imgRatio = img.naturalWidth / img.naturalHeight;
+    const canvasRatio = canvasWidth / canvasHeight;
+    let drawW, drawH, offsetX, offsetY;
+
+    if (canvasRatio > imgRatio) {
+      drawW = canvasWidth;
+      drawH = canvasWidth / imgRatio;
+      offsetX = 0;
+      offsetY = (canvasHeight - drawH) / 2;
+    } else {
+      drawH = canvasHeight;
+      drawW = canvasHeight * imgRatio;
+      offsetX = (canvasWidth - drawW) / 2;
+      offsetY = 0;
+    }
+
+    ctx.clearRect(0, 0, canvasWidth, canvasHeight);
+    ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
   }
 
   function getActiveTextIndex(progress) {
@@ -135,7 +203,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Pin and scrub video section
+  // Pin and scrub image sequence section
   const transSection = document.getElementById('transformation');
   const transSticky = document.querySelector('.transformation-sticky');
 
@@ -149,10 +217,12 @@ document.addEventListener('DOMContentLoaded', () => {
       onUpdate: (self) => {
         const progress = self.progress;
 
-        // Video scrubbing
-        if (videoLoaded && videoDuration > 0) {
-          video.currentTime = progress * videoDuration;
-        }
+        // Image sequence scrubbing
+        const frameIndex = Math.min(
+          Math.floor(progress * (totalFrames - 1)),
+          totalFrames - 1
+        );
+        drawFrame(frameIndex);
 
         // Text overlays
         updateTransformationText(progress);
